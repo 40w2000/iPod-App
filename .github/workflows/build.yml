@@ -1,4 +1,4 @@
-name: Test iPod Compiler
+name: Build iPod App
 
 on:
   workflow_dispatch:
@@ -8,15 +8,121 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Download source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install Theos
         uses: Randomblock1/theos-action@v1
 
-      - name: Check installation
+      - name: Create test application
         run: |
-          echo "Checking Theos installation"
-          ls -la "$THEOS"
-          ls -la "$THEOS/sdks"
-          ls -la "$THEOS/toolchain"
+          mkdir -p TestApp/Resources
+          cd TestApp
+
+          cat > Makefile <<'EOF'
+          ARCHS = armv7
+          TARGET = iphone:clang:9.3:8.0
+
+          include $(THEOS)/makefiles/common.mk
+
+          APPLICATION_NAME = iPodTest
+          iPodTest_FILES = main.m
+          iPodTest_FRAMEWORKS = UIKit Foundation
+          iPodTest_CFLAGS = -fobjc-arc
+
+          include $(THEOS_MAKE_PATH)/application.mk
+          EOF
+
+          cat > main.m <<'EOF'
+          #import <UIKit/UIKit.h>
+
+          @interface AppDelegate : UIResponder <UIApplicationDelegate>
+          @property (strong, nonatomic) UIWindow *window;
+          @end
+
+          @implementation AppDelegate
+
+          - (BOOL)application:(UIApplication *)application
+          didFinishLaunchingWithOptions:(NSDictionary *)options {
+
+              self.window = [[UIWindow alloc]
+                  initWithFrame:[[UIScreen mainScreen] bounds]];
+
+              UIViewController *vc = [[UIViewController alloc] init];
+              vc.view.backgroundColor = [UIColor blackColor];
+
+              UILabel *label = [[UILabel alloc]
+                  initWithFrame:vc.view.bounds];
+
+              label.text = @"iPod Test\nHello, Graham!";
+              label.textColor = [UIColor whiteColor];
+              label.textAlignment = NSTextAlignmentCenter;
+              label.numberOfLines = 0;
+              label.font = [UIFont boldSystemFontOfSize:24];
+              label.autoresizingMask =
+                  UIViewAutoresizingFlexibleWidth |
+                  UIViewAutoresizingFlexibleHeight;
+
+              [vc.view addSubview:label];
+              self.window.rootViewController = vc;
+              [self.window makeKeyAndVisible];
+
+              return YES;
+          }
+          @end
+
+          int main(int argc, char *argv[]) {
+              @autoreleasepool {
+                  return UIApplicationMain(argc, argv, nil,
+                      NSStringFromClass([AppDelegate class]));
+              }
+          }
+          EOF
+
+          cat > Resources/Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+          "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleExecutable</key>
+              <string>iPodTest</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.graham.ipodtest</string>
+              <key>CFBundleName</key>
+              <string>iPod Test</string>
+              <key>CFBundleDisplayName</key>
+              <string>iPod Test</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleVersion</key>
+              <string>1.0</string>
+              <key>CFBundleShortVersionString</key>
+              <string>1.0</string>
+              <key>MinimumOSVersion</key>
+              <string>8.0</string>
+              <key>UIDeviceFamily</key>
+              <array>
+                  <integer>1</integer>
+              </array>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Compile application
+        run: |
+          cd TestApp
+          make
+
+      - name: Package IPA
+        run: |
+          APP=$(find TestApp -type d -name "iPodTest.app" | head -n 1)
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r iPodTest.ipa Payload
+
+      - name: Upload application
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPod-Test
+          path: iPodTest.ipa
