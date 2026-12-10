@@ -1,0 +1,22 @@
+name: Test iPod Compiler
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Download source
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Check installation
+        run: |
+          echo "Checking Theos installation"
+          ls -la "$THEOS"
+          ls -la "$THEOS/sdks"
+          ls -la "$THEOS/toolchain"
