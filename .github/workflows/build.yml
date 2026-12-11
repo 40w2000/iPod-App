@@ -1,4 +1,4 @@
-name: Build Graham Music Player v3.1
+name: Build Graham Music Player v3.2
 
 on:
   workflow_dispatch:
@@ -774,6 +774,27 @@ jobs:
             cd ..
           done
 
+      - name: Rebuild static archives in Darwin format
+        run: |
+          set -euo pipefail
+          AR=$(command -v llvm-ar)
+          for archive in "$PWD"/MusicApp/deps/lib/lib{ogg,opus,opusfile}.a; do
+            test -f "$archive"
+            work=$(mktemp -d)
+            (
+              cd "$work"
+              "$AR" x "$archive"
+              shopt -s nullglob
+              objects=(*.o)
+              test "${#objects[@]}" -gt 0
+              "$AR" --format=darwin rcs "$work/rebuilt.a" "${objects[@]}"
+              file "$work/rebuilt.a"
+              python3 -c 'import sys; d=open(sys.argv[1],"rb").read(256); assert b"__.SYMDEF" in d, "Missing Darwin symbol index"' "$work/rebuilt.a"
+              mv "$work/rebuilt.a" "$archive"
+            )
+            rm -rf "$work"
+          done
+
       - name: Compile application
         run: |
           cd MusicApp
@@ -823,6 +844,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v3
+          name: Graham-Music-Player-v3.2
           path: GrahamMusic.ipa
           if-no-files-found: error
