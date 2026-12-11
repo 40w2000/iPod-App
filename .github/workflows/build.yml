@@ -45,22 +45,19 @@ jobs:
           didFinishLaunchingWithOptions:(NSDictionary *)options {
 
               self.window = [[UIWindow alloc]
-                  initWithFrame:[[UIScreen mainScreen] bounds]];
+                  initWithFrame:CGRectMake(0, 0, 320, 568)];
 
               UIViewController *vc = [[UIViewController alloc] init];
               vc.view.backgroundColor = [UIColor blackColor];
 
               UILabel *label = [[UILabel alloc]
-                  initWithFrame:vc.view.bounds];
+                  initWithFrame:CGRectMake(10, 180, 300, 150)];
 
               label.text = @"iPod Test\nHello, Graham!";
               label.textColor = [UIColor whiteColor];
               label.textAlignment = NSTextAlignmentCenter;
               label.numberOfLines = 0;
               label.font = [UIFont boldSystemFontOfSize:24];
-              label.autoresizingMask =
-                  UIViewAutoresizingFlexibleWidth |
-                  UIViewAutoresizingFlexibleHeight;
 
               [vc.view addSubview:label];
               self.window.rootViewController = vc;
@@ -115,10 +112,15 @@ jobs:
 
       - name: Package IPA
         run: |
-          APP=$(find TestApp -type d -name "iPodTest.app" | head -n 1)
+          APP=$(find TestApp -type f -name "iPodTest" | head -n 1)
           test -n "$APP"
-          mkdir -p Payload
-          cp -R "$APP" Payload/
+          file "$APP"
+
+          mkdir -p Payload/iPodTest.app
+          cp "$APP" Payload/iPodTest.app/iPodTest
+          cp TestApp/Resources/Info.plist Payload/iPodTest.app/
+          chmod +x Payload/iPodTest.app/iPodTest
+
           zip -r iPodTest.ipa Payload
 
       - name: Upload application
