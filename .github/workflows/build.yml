@@ -1,4 +1,4 @@
-name: Build Graham Music Player v4.2
+name: Build Graham Music Player v4.3
 
 on:
   workflow_dispatch:
@@ -70,8 +70,13 @@ jobs:
           @interface Spectrum : UIView {
           @public float levels[16], peaks[16];
               CALayer *lit[8], *peakLayer[8];
+              CALayer *meter[2]; CAShapeLayer *waveLayer; UIView *alternate;
+              NSInteger mode, theme; float stereo[2], wave[128];
           }
           - (void)refresh;
+          - (void)nextMode;
+          - (void)nextTheme;
+          - (void)setStereo:(const float *)values waveform:(const float *)samples;
           @end
           static UIImage *ledRow(BOOL red, BOOL meter) {
               UIGraphicsBeginImageContextWithOptions(CGSizeMake(35,12),NO,2);
@@ -107,11 +112,42 @@ jobs:
                       CALayer *peak=[CALayer layer]; peak.contents=(__bridge id)[(i==7?mr:red) CGImage]; peak.frame=CGRectMake(x,239,35,12); peak.hidden=YES; [self.layer addSublayer:peak]; peakLayer[i]=peak;
                       UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(x,258,35,20)]; label.text=labels[i]; label.font=[UIFont boldSystemFontOfSize:9]; label.textColor=[UIColor lightGrayColor]; label.textAlignment=NSTextAlignmentCenter; [self addSubview:label];
                   }
+                  alternate=[[UIView alloc] initWithFrame:self.bounds]; alternate.backgroundColor=[UIColor blackColor]; alternate.hidden=YES; [self addSubview:alternate];
+                  for(int i=0;i<2;i++) {
+                      UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(12,75+i*70,30,30)]; label.text=i?@"R":@"L"; label.textColor=[UIColor whiteColor]; [alternate addSubview:label];
+                      CALayer *base=[CALayer layer]; base.frame=CGRectMake(45,80+i*70,245,24); base.backgroundColor=[UIColor colorWithWhite:0.12 alpha:1].CGColor; [alternate.layer addSublayer:base];
+                      meter[i]=[CALayer layer]; meter[i].frame=CGRectMake(45,80+i*70,0,24); meter[i].backgroundColor=[UIColor whiteColor].CGColor; [alternate.layer addSublayer:meter[i]];
+                  }
+                  waveLayer=[CAShapeLayer layer]; waveLayer.frame=alternate.bounds; waveLayer.fillColor=nil; waveLayer.strokeColor=[UIColor whiteColor].CGColor; waveLayer.lineWidth=1.8; waveLayer.hidden=YES; [alternate.layer addSublayer:waveLayer];
               } return self;
           }
+          - (void)nextMode {
+              mode=(mode+1)%3; alternate.hidden=mode==0;
+              for(UIView *v in alternate.subviews) v.hidden=mode!=1;
+              for(CALayer *l in alternate.layer.sublayers) l.hidden=mode!=1;
+              waveLayer.hidden=mode!=2;
+          }
+          - (void)nextTheme {
+              theme=(theme+1)%4;
+              NSArray *colors=@[[UIColor whiteColor],[UIColor colorWithRed:1 green:0.65 blue:0.18 alpha:1],[UIColor colorWithRed:0.35 green:1 blue:0.55 alpha:1],[UIColor colorWithRed:0.3 green:0.75 blue:1 alpha:1]];
+              UIColor *color=colors[theme];
+              for(int i=0;i<8;i++) { lit[i].backgroundColor=color.CGColor; lit[i].compositingFilter=nil; }
+              for(int i=0;i<2;i++) meter[i].backgroundColor=color.CGColor;
+              waveLayer.strokeColor=color.CGColor;
+              for(int i=0;i<8;i++) {
+                  UIGraphicsBeginImageContextWithOptions(CGSizeMake(35,209),NO,2);
+                  UIImage *row=ledRow(NO,i==7);
+                  for(int j=0;j<22;j++) [row drawAtPoint:CGPointMake(0,197-j*9.3)];
+                  if(theme) { [color setFill]; UIRectFillUsingBlendMode(CGRectMake(0,0,35,209),kCGBlendModeSourceAtop); }
+                  UIImage *strip=UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext(); lit[i].backgroundColor=nil; lit[i].contents=(__bridge id)strip.CGImage;
+              }
+          }
+          - (void)setStereo:(const float *)values waveform:(const float *)samples { memcpy(stereo,values,sizeof(stereo)); memcpy(wave,samples,sizeof(wave)); }
           - (void)refresh {
               static const int bands[]={0,2,4,6,8,11,15,7};
               [CATransaction begin]; [CATransaction setDisableActions:YES];
+              if(mode==1) { for(int i=0;i<2;i++) meter[i].frame=CGRectMake(45,80+i*70,245*fminf(1,stereo[i]/22),24); }
+              if(mode==2) { UIBezierPath *p=[UIBezierPath bezierPath]; for(int i=0;i<128;i++){ CGPoint q=CGPointMake(8+i*288.0/127,143-wave[i]*115); if(i==0)[p moveToPoint:q]; else [p addLineToPoint:q]; } waveLayer.path=p.CGPath; }
               for(int i=0;i<8;i++) {
                   int b=bands[i]; int n=MIN(22,MAX(0,(int)(levels[b]+0.5f))); CGFloat h=n?MIN(209,12+(n-1)*9.3):0;
                   lit[i].mask.frame=CGRectMake(0,209-h,35,h);
@@ -281,6 +317,11 @@ jobs:
               self.spectrum=[[Spectrum alloc] initWithFrame:CGRectMake(8,55,304,286)];
               self.spectrum.backgroundColor=[UIColor blackColor];
               [self.nowScreen addSubview:self.spectrum];
+              UISwipeGestureRecognizer *swipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(changeMode)]; swipe.direction=UISwipeGestureRecognizerDirectionLeft; [self.spectrum addGestureRecognizer:swipe];
+              UISwipeGestureRecognizer *right=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(changeMode)]; right.direction=UISwipeGestureRecognizerDirectionRight; [self.spectrum addGestureRecognizer:right];
+              UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(changeTheme)]; [self.spectrum addGestureRecognizer:tap];
+              UIButton *modeButton=[self button:CGRectMake(238,4,78,42) title:@"MODE" action:@selector(changeMode)]; [self.nowScreen addSubview:modeButton];
+              heading2.frame=CGRectMake(92,8,145,32);
               self.spectrumTimer=[CADisplayLink displayLinkWithTarget:self selector:@selector(updateSpectrum)];
               [self.spectrumTimer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
               self.trackLabel=[self label:CGRectMake(14,350,292,40) text:@"Select a track" size:20];
@@ -327,6 +368,8 @@ jobs:
               [self loadFolder];
           }
 
+          - (void)changeMode { [self.spectrum nextMode]; }
+          - (void)changeTheme { [self.spectrum nextTheme]; }
           - (void)showNow { self.nowScreen.hidden=NO; [self.view bringSubviewToFront:self.nowScreen]; }
           - (void)hideNow { self.nowScreen.hidden=YES; }
           - (void)toggleRepeat:(UIButton *)sender { self.repeatTrack=!self.repeatTrack; sender.tintColor=self.repeatTrack?[UIColor redColor]:[UIColor lightGrayColor]; }
@@ -584,6 +627,13 @@ jobs:
                   self.artistLabel.text=parts[0];
                   self.trackLabel.text=[[parts subarrayWithRange:NSMakeRange(1,parts.count-1)] componentsJoinedByString:@" - "];
               }
+              AVURLAsset *asset=[AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:audio] options:nil];
+              for(AVMetadataItem *item in asset.commonMetadata) {
+                  if([item.commonKey isEqualToString:AVMetadataCommonKeyTitle] && item.stringValue.length) self.trackLabel.text=item.stringValue;
+                  if([item.commonKey isEqualToString:AVMetadataCommonKeyArtist] && item.stringValue.length) self.artistLabel.text=item.stringValue;
+              }
+              NSString *format=[[path pathExtension] uppercaseString];
+              self.artistLabel.text=[NSString stringWithFormat:@"%@  •  %@",self.artistLabel.text?:@"",format];
               [self updateTime];
           }
 
@@ -671,13 +721,13 @@ jobs:
               if(self.nowScreen.hidden || [UIApplication sharedApplication].applicationState!=UIApplicationStateActive) return;
               CFTimeInterval now=CACurrentMediaTime();
               float dt=self.lastFrame?fminf(0.1,now-self.lastFrame):0.0167f; self.lastFrame=now;
-              if(!self.player.isPlaying) memset(targets,0,sizeof(targets));
+              if(!self.player.isPlaying) { memset(targets,0,sizeof(targets)); float zero[130]={0}; [self.spectrum setStereo:zero waveform:zero+2]; }
               else if(!self.analysisBusy && self.analysisFile && now-self.lastAnalysis>=0.033) {
                   self.analysisBusy=YES; self.lastAnalysis=now;
                   AVAudioFile *file=self.analysisFile; AVAudioPCMBuffer *buffer=self.analysisBuffer;
                   double position=self.player.currentTime; NSUInteger token=self.loadToken;
                   dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0), ^{
-                      float target[16]={0};
+                      float target[16]={0}, extra[130]={0};
                       if(file && buffer) {
                           double rate=file.processingFormat.sampleRate;
                           AVAudioFramePosition pos=(AVAudioFramePosition)(uint32_t)(position*rate);
@@ -698,6 +748,8 @@ jobs:
                                           float mag=sqrtf(fmaxf(0,a*a+z*z-w*a*z))*2/n;
                                           target[b]=fminf(22,fmaxf(0,(20*log10f(mag+0.000001f)+65)*0.40f));
                                       }
+                                      for(int ch=0;ch<2;ch++) { float sum=0; float *v=channels[(ch && buffer.format.channelCount>1)?1:0]; for(unsigned k=0;k<n;k++) sum+=v[k]*v[k]; extra[ch]=fminf(22,fmaxf(0,(20*log10f(sqrtf(sum/n)+0.000001f)+55)*0.40f)); }
+                                      for(int k=0;k<128;k++) extra[k+2]=channels[0][k*(n-1)/127];
                                       float rms=0;
                                       for(unsigned k=0;k<n;k++) { float v=channels[0][k]; rms+=v*v; }
                                       target[7]=fminf(22,fmaxf(0,(20*log10f(sqrtf(rms/n)+0.000001f)+55)*0.40f));
@@ -706,9 +758,10 @@ jobs:
                           }
                       }
                       NSData *result=[NSData dataWithBytes:target length:sizeof(target)];
+                      NSData *visual=[NSData dataWithBytes:extra length:sizeof(extra)];
                       dispatch_async(dispatch_get_main_queue(), ^{
                           self.analysisBusy=NO;
-                          if(token==self.loadToken && self.player.isPlaying) memcpy(targets,result.bytes,sizeof(targets));
+                          if(token==self.loadToken && self.player.isPlaying) { memcpy(targets,result.bytes,sizeof(targets)); const float *v=visual.bytes; [self.spectrum setStereo:v waveform:v+2]; }
                       });
                   });
               }
@@ -800,9 +853,9 @@ jobs:
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleVersion</key>
-              <string>4.2</string>
+              <string>4.3</string>
               <key>CFBundleShortVersionString</key>
-              <string>4.2</string>
+              <string>4.3</string>
               <key>MinimumOSVersion</key>
               <string>8.0</string>
               <key>UIDeviceFamily</key>
@@ -947,6 +1000,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v4.2
+          name: Graham-Music-Player-v4.3
           path: GrahamMusic.ipa
           if-no-files-found: error
