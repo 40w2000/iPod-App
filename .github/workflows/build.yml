@@ -1,4 +1,4 @@
-name: Build Graham Music Player v4.3
+name: Build Graham Music Player v4.4.1
 
 on:
   workflow_dispatch:
@@ -112,13 +112,13 @@ jobs:
                       CALayer *peak=[CALayer layer]; peak.contents=(__bridge id)[(i==7?mr:red) CGImage]; peak.frame=CGRectMake(x,239,35,12); peak.hidden=YES; [self.layer addSublayer:peak]; peakLayer[i]=peak;
                       UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(x,258,35,20)]; label.text=labels[i]; label.font=[UIFont boldSystemFontOfSize:9]; label.textColor=[UIColor lightGrayColor]; label.textAlignment=NSTextAlignmentCenter; [self addSubview:label];
                   }
-                  alternate=[[UIView alloc] initWithFrame:self.bounds]; alternate.backgroundColor=[UIColor blackColor]; alternate.hidden=YES; [self addSubview:alternate];
+                  alternate=[[UIView alloc] initWithFrame:CGRectMake(0,0,frame.size.width,frame.size.height)]; alternate.backgroundColor=[UIColor blackColor]; alternate.hidden=YES; [self addSubview:alternate];
                   for(int i=0;i<2;i++) {
                       UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(12,75+i*70,30,30)]; label.text=i?@"R":@"L"; label.textColor=[UIColor whiteColor]; [alternate addSubview:label];
                       CALayer *base=[CALayer layer]; base.frame=CGRectMake(45,80+i*70,245,24); base.backgroundColor=[UIColor colorWithWhite:0.12 alpha:1].CGColor; [alternate.layer addSublayer:base];
                       meter[i]=[CALayer layer]; meter[i].frame=CGRectMake(45,80+i*70,0,24); meter[i].backgroundColor=[UIColor whiteColor].CGColor; [alternate.layer addSublayer:meter[i]];
                   }
-                  waveLayer=[CAShapeLayer layer]; waveLayer.frame=alternate.bounds; waveLayer.fillColor=nil; waveLayer.strokeColor=[UIColor whiteColor].CGColor; waveLayer.lineWidth=1.8; waveLayer.hidden=YES; [alternate.layer addSublayer:waveLayer];
+                  waveLayer=[CAShapeLayer layer]; waveLayer.frame=CGRectMake(0,0,frame.size.width,frame.size.height); waveLayer.fillColor=nil; waveLayer.strokeColor=[UIColor whiteColor].CGColor; waveLayer.lineWidth=1.8; waveLayer.hidden=YES; [alternate.layer addSublayer:waveLayer];
               } return self;
           }
           - (void)nextMode {
@@ -285,9 +285,10 @@ jobs:
                   label:CGRectMake(78,66,180,36)
                   text:@"Music" size:15];
 
-              [self button:CGRectMake(260,66,54,36)
-                  title:@"Reload"
-                  action:@selector(loadFolder)];
+              UIButton *refresh=[self button:CGRectMake(268,62,48,44)
+                  title:@"\u21BB" action:@selector(loadFolder)];
+              refresh.titleLabel.font=[UIFont systemFontOfSize:30];
+              refresh.accessibilityLabel=@"Reload folder";
 
               self.table = [[UITableView alloc]
                   initWithFrame:CGRectMake(0,108,320,396)
@@ -366,6 +367,54 @@ jobs:
                   userInfo:nil repeats:YES];
 
               [self loadFolder];
+              [self showStartup];
+          }
+
+          - (void)showStartup {
+              UIView *splash=[[UIView alloc] initWithFrame:CGRectMake(0,0,320,568)];
+              splash.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+              splash.backgroundColor=[UIColor blackColor];
+              [self.view addSubview:splash];
+              CGFloat cx=160, cy=284;
+              UIColor *ice=[UIColor colorWithRed:0.89 green:0.97 blue:1 alpha:1];
+              UIColor *blue=[UIColor colorWithRed:0.20 green:0.55 blue:1 alpha:1];
+              UIColor *red=[UIColor colorWithRed:1 green:0.18 blue:0.24 alpha:1];
+              int heights[]={4,7,11,8,6,4,2};
+              for(int i=0;i<7;i++) {
+                  for(int j=0;j<heights[i];j++) {
+                      for(int k=0;k<4;k++) {
+                          CALayer *dot=[CALayer layer];
+                          dot.frame=CGRectMake(cx-109+i*32+k*5.5,cy-55-j*7,3.5,3.5);
+                          dot.cornerRadius=1.75;
+                          BOOL peak=j==heights[i]-1;
+                          dot.backgroundColor=(peak?red:ice).CGColor;
+                          dot.shadowColor=(peak?red:blue).CGColor;
+                          dot.shadowOpacity=1; dot.shadowRadius=3; dot.shadowOffset=CGSizeZero;
+                          dot.opacity=1;
+                          [splash.layer addSublayer:dot];
+                          CABasicAnimation *light=[CABasicAnimation animationWithKeyPath:@"opacity"];
+                          light.fromValue=@0; light.toValue=@1; light.duration=0.16;
+                          light.beginTime=CACurrentMediaTime()+0.06*j+0.025*i;
+                          light.fillMode=kCAFillModeBackwards;
+                          [dot addAnimation:light forKey:@"ignite"];
+                      }
+                  }
+              }
+              NSArray *lines=@[@"G-PLAYER",@"POWERED BY GRAHAM",@"RETRO HI-FI AUDIO SYSTEM",@"INITIALISING AUDIO SYSTEM"];
+              CGFloat offsets[]={-35,15,45,115};
+              CGFloat sizes[]={42,13,10,9};
+              for(int i=0;i<4;i++) {
+                  UILabel *l=[[UILabel alloc] initWithFrame:CGRectMake(8,cy+offsets[i],304,i==0?52:24)];
+                  l.text=lines[i]; l.textAlignment=NSTextAlignmentCenter;
+                  l.font=i<2?[UIFont boldSystemFontOfSize:sizes[i]]:[UIFont systemFontOfSize:sizes[i]];
+                  l.textColor=i==0?ice:(i==1?red:[UIColor lightGrayColor]);
+                  l.layer.shadowColor=(i==1?red:blue).CGColor;
+                  l.layer.shadowRadius=5; l.layer.shadowOpacity=i<2?0.95:0; l.layer.shadowOffset=CGSizeZero;
+                  [splash addSubview:l];
+              }
+              [UIView animateWithDuration:0.35 delay:1.65 options:UIViewAnimationOptionCurveEaseInOut animations:^{
+                  splash.alpha=0;
+              } completion:^(BOOL finished){ [splash removeFromSuperview]; }];
           }
 
           - (void)changeMode { [self.spectrum nextMode]; }
@@ -853,9 +902,9 @@ jobs:
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleVersion</key>
-              <string>4.3</string>
+              <string>4.4.1</string>
               <key>CFBundleShortVersionString</key>
-              <string>4.3</string>
+              <string>4.4.1</string>
               <key>MinimumOSVersion</key>
               <string>8.0</string>
               <key>UIDeviceFamily</key>
@@ -1000,6 +1049,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v4.3
+          name: Graham-Music-Player-v4.4.1
           path: GrahamMusic.ipa
           if-no-files-found: error
