@@ -1,4 +1,4 @@
-name: Build Graham Music Player v4.1
+name: Build Graham Music Player v4.2
 
 on:
   workflow_dispatch:
@@ -232,7 +232,7 @@ jobs:
                   [UIColor colorWithWhite:0.07 alpha:1];
 
               self.history = [NSMutableArray array];
-              self.folder = MUSIC_ROOT;
+              self.folder = @"";
 
               UILabel *heading = [self
                   label:CGRectMake(16,26,288,36)
@@ -339,7 +339,19 @@ jobs:
                   containsObject:ext];
           }
 
+          - (NSString *)documentsFolder {
+              return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+          }
+
           - (void)loadFolder {
+              if (self.folder.length == 0) {
+                  NSString *documents = [self documentsFolder];
+                  [[NSFileManager defaultManager] createDirectoryAtPath:documents withIntermediateDirectories:YES attributes:nil error:nil];
+                  self.items = @[MUSIC_ROOT, documents];
+                  self.folderLabel.text = @"Music libraries";
+                  [self.table reloadData];
+                  return;
+              }
               NSError *error = nil;
 
               NSArray *files = [[NSFileManager
@@ -382,7 +394,7 @@ jobs:
 
               self.items = folders;
 
-              self.folderLabel.text =
+              self.folderLabel.text = [self.folder isEqualToString:[self documentsFolder]] ? @"USB Music" :
                   [self.folder lastPathComponent];
 
               [self.table reloadData];
@@ -447,7 +459,8 @@ jobs:
               cell.textLabel.font =
                   [UIFont systemFontOfSize:15];
 
-              cell.textLabel.text =
+              cell.textLabel.text = self.folder.length == 0 ?
+                  ([path isEqualToString:MUSIC_ROOT] ? @"Existing Music (Cyberduck)" : @"USB Music (Finder)") :
                   [path lastPathComponent];
 
               cell.accessoryType = directory ?
@@ -472,7 +485,7 @@ jobs:
                   fileExistsAtPath:path
                   isDirectory:&directory];
 
-              if (directory) {
+              if (directory || self.folder.length == 0) {
                   [self.history addObject:self.folder];
                   self.folder = path;
                   [self loadFolder];
@@ -787,15 +800,17 @@ jobs:
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleVersion</key>
-              <string>4.1</string>
+              <string>4.2</string>
               <key>CFBundleShortVersionString</key>
-              <string>4.1</string>
+              <string>4.2</string>
               <key>MinimumOSVersion</key>
               <string>8.0</string>
               <key>UIDeviceFamily</key>
               <array>
                   <integer>1</integer>
               </array>
+              <key>UIFileSharingEnabled</key>
+              <true/>
               <key>UIBackgroundModes</key>
               <array>
                   <string>audio</string>
@@ -932,6 +947,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v4.1
+          name: Graham-Music-Player-v4.2
           path: GrahamMusic.ipa
           if-no-files-found: error
