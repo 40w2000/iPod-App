@@ -1,4 +1,4 @@
-name: Build Graham Music Player v4.0
+name: Build Graham Music Player v4.1
 
 on:
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
 
           APPLICATION_NAME = GrahamMusic
           GrahamMusic_FILES = main.m runtime.c
-          GrahamMusic_FRAMEWORKS = UIKit Foundation AVFoundation Accelerate CoreGraphics
+          GrahamMusic_FRAMEWORKS = UIKit Foundation AVFoundation Accelerate CoreGraphics QuartzCore
           GrahamMusic_CFLAGS = -fobjc-arc -I$(CURDIR)/deps/include -I$(CURDIR)/deps/include/opus
           GrahamMusic_LDFLAGS = $(CURDIR)/deps/lib/libopusfile.a $(CURDIR)/deps/lib/libopus.a $(CURDIR)/deps/lib/libogg.a
 
@@ -61,47 +61,82 @@ jobs:
           #import <AVFoundation/AVFoundation.h>
 
           #import <Accelerate/Accelerate.h>
+          #import <QuartzCore/QuartzCore.h>
           #import <opus/opusfile.h>
           #include <math.h>
           #include <stdio.h>
+          #include <string.h>
 
           @interface Spectrum : UIView {
           @public float levels[16], peaks[16];
+              CALayer *lit[8], *peakLayer[8];
           }
+          - (void)refresh;
           @end
-          @implementation Spectrum
-          - (void)drawRect:(CGRect)rect {
+          static UIImage *ledRow(BOOL red, BOOL meter) {
+              UIGraphicsBeginImageContextWithOptions(CGSizeMake(35,12),NO,2);
               CGContextRef c=UIGraphicsGetCurrentContext();
-              CGContextSetRGBFillColor(c,0,0,0,1); CGContextFillRect(c,rect);
-              NSString *labels[]={@"63",@"160",@"400",@"1k",@"2.5k",@"6.3k",@"16k",@"LEVEL"};
-              static int bands[]={0,2,4,6,8,11,15};
-              NSDictionary *attrs=@{NSFontAttributeName:[UIFont boldSystemFontOfSize:9],NSForegroundColorAttributeName:[UIColor lightGrayColor]};
-              for(int i=0;i<8;i++) {
-                  int b=i==7?7:bands[i];
-                  float level=levels[b], peak=peaks[b];
-                  if(i==7){level=levels[7];peak=peaks[7];}
-                  for(int j=0;j<22;j++) {
-                      BOOL red=peak>0 && j==MIN(21,(int)peak);
-                      BOOL lit=j<(int)level;
-                      for(int k=0;k<(i==7?1:4);k++) {
-                          CGFloat x=9+i*37+k*6.3, y=248-j*9.3;
-                          CGRect dot=i==7?CGRectMake(x-2,y-2,25,4):CGRectMake(x-1.8,y-1.8,3.6,3.6);
-                          CGContextSetRGBFillColor(c,0.055,0.065,0.085,1);
-                          CGContextFillEllipseInRect(c,dot);
-                          if(!lit&&!red) continue;
-                          for(int h=4;h>=1;h--) {
-                              CGFloat spread=h*0.85;
-                              CGContextSetRGBFillColor(c,red?1:0.30,red?0.025:0.60,red?0.06:1,0.055+(4-h)*0.035);
-                              CGContextFillEllipseInRect(c,CGRectInset(dot,-spread,-spread));
-                          }
-                          CGContextSetRGBFillColor(c,1,red?0.25:0.96,red?0.30:1,1);
-                          if(i==7) CGContextFillRect(c,dot); else CGContextFillEllipseInRect(c,dot);
-                      }
+              for(int k=0;k<(meter?1:4);k++) {
+                  CGRect r=meter?CGRectMake(5,4,25,4):CGRectMake(6+k*6.3,4,4,4);
+                  for(int h=5;h>=1;h--) {
+                      CGContextSetRGBFillColor(c,red?1:0.65,red?0.015:0.78,red?0.04:1,0.045+(5-h)*0.045);
+                      CGRect halo=CGRectInset(r,-h*0.65,-h*0.65);
+                      if(meter) CGContextFillRect(c,halo); else CGContextFillEllipseInRect(c,halo);
                   }
-                  [labels[i] drawAtPoint:CGPointMake(5+i*37,263) withAttributes:attrs];
+                  CGContextSetRGBFillColor(c,1,red?0.32:0.98,red?0.35:1,1);
+                  if(meter) CGContextFillRect(c,r); else CGContextFillEllipseInRect(c,r);
               }
+              UIImage *im=UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext(); return im;
+          }
+          @implementation Spectrum
+          - (instancetype)initWithFrame:(CGRect)frame {
+              if((self=[super initWithFrame:frame])) {
+                  self.backgroundColor=[UIColor blackColor];
+                  UIImage *white=ledRow(NO,NO), *red=ledRow(YES,NO), *mw=ledRow(NO,YES), *mr=ledRow(YES,YES);
+                  NSArray *labels=@[@"63",@"160",@"400",@"1k",@"2.5k",@"6.3k",@"16k",@"LEVEL"];
+                  for(int i=0;i<8;i++) {
+                      CGFloat x=3+i*37;
+                      CALayer *column=[CALayer layer]; column.frame=CGRectMake(x,42,35,209);
+                      UIGraphicsBeginImageContextWithOptions(CGSizeMake(35,209),NO,2);
+                      for(int j=0;j<22;j++) [(i==7?mw:white) drawAtPoint:CGPointMake(0,197-j*9.3)];
+                      UIImage *strip=UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext();
+                      CALayer *dim=[CALayer layer]; dim.frame=CGRectMake(x,42,35,209); dim.contents=(__bridge id)strip.CGImage; dim.opacity=0.09; [self.layer addSublayer:dim];
+                      column.contents=(__bridge id)strip.CGImage;
+                      CALayer *mask=[CALayer layer]; mask.backgroundColor=[UIColor whiteColor].CGColor; mask.frame=CGRectMake(0,209,35,0); column.mask=mask;
+                      [self.layer addSublayer:column]; lit[i]=column;
+                      CALayer *peak=[CALayer layer]; peak.contents=(__bridge id)[(i==7?mr:red) CGImage]; peak.frame=CGRectMake(x,239,35,12); peak.hidden=YES; [self.layer addSublayer:peak]; peakLayer[i]=peak;
+                      UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(x,258,35,20)]; label.text=labels[i]; label.font=[UIFont boldSystemFontOfSize:9]; label.textColor=[UIColor lightGrayColor]; label.textAlignment=NSTextAlignmentCenter; [self addSubview:label];
+                  }
+              } return self;
+          }
+          - (void)refresh {
+              static const int bands[]={0,2,4,6,8,11,15,7};
+              [CATransaction begin]; [CATransaction setDisableActions:YES];
+              for(int i=0;i<8;i++) {
+                  int b=bands[i]; int n=MIN(22,MAX(0,(int)(levels[b]+0.5f))); CGFloat h=n?MIN(209,12+(n-1)*9.3):0;
+                  lit[i].mask.frame=CGRectMake(0,209-h,35,h);
+                  peakLayer[i].hidden=peaks[b]<0.5f;
+                  peakLayer[i].position=CGPointMake(20.5+i*37,245-MIN(21,MAX(0,(int)peaks[b]))*9.3);
+              }
+              [CATransaction commit];
           }
           @end
+          static UIImage *controlIcon(NSString *kind) {
+              UIGraphicsBeginImageContextWithOptions(CGSizeMake(44,44),NO,2);
+              CGContextRef c=UIGraphicsGetCurrentContext(); CGContextSetRGBFillColor(c,1,1,1,1); CGContextSetRGBStrokeColor(c,1,1,1,1); CGContextSetLineWidth(c,2.8); CGContextSetLineCap(c,kCGLineCapRound); CGContextSetLineJoin(c,kCGLineJoinRound);
+              if([kind isEqualToString:@"pause"]) { CGContextFillRect(c,CGRectMake(11,7,8,30)); CGContextFillRect(c,CGRectMake(25,7,8,30)); }
+              else if([kind isEqualToString:@"play"] || [kind isEqualToString:@"next"] || [kind isEqualToString:@"prev"]) {
+                  BOOL prev=[kind isEqualToString:@"prev"], single=[kind isEqualToString:@"play"];
+                  if(prev){CGContextTranslateCTM(c,44,0); CGContextScaleCTM(c,-1,1);}
+                  for(int i=0;i<(single?1:2);i++){float x=single?12:5+i*16; CGContextMoveToPoint(c,x,8); CGContextAddLineToPoint(c,x+(single?24:17),22); CGContextAddLineToPoint(c,x,36); CGContextClosePath(c); CGContextFillPath(c);}
+              } else {
+                  BOOL shuffle=[kind isEqualToString:@"shuffle"];
+                  CGContextMoveToPoint(c,5,12); CGContextAddLineToPoint(c,shuffle?13:33,12); if(shuffle) CGContextAddLineToPoint(c,31,32); else CGContextAddLineToPoint(c,38,18); CGContextStrokePath(c);
+                  CGContextMoveToPoint(c,5,32); CGContextAddLineToPoint(c,shuffle?13:11,32); CGContextAddLineToPoint(c,shuffle?31:6,shuffle?12:26); if(!shuffle){CGContextMoveToPoint(c,11,32); CGContextAddLineToPoint(c,38,32);} CGContextStrokePath(c);
+                  for(int i=0;i<2;i++){float y=i?32:12; float x=(!shuffle&&i)?5:38; float d=(!shuffle&&i)?6:-6; CGContextMoveToPoint(c,x+d,y-5); CGContextAddLineToPoint(c,x,y); CGContextAddLineToPoint(c,x+d,y+5); CGContextStrokePath(c);}
+              }
+              UIImage *im=UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext(); return [im imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+          }
           static BOOL decodeOpus(NSString *path, NSString *out) {
               int err=0; OggOpusFile *op=op_open_file([path fileSystemRepresentation],&err);
               if(!op) return NO;
@@ -127,8 +162,11 @@ jobs:
           @property(nonatomic,strong) Spectrum *spectrum;
           @property(nonatomic,strong) AVAudioFile *analysisFile;
           @property(nonatomic,strong) AVAudioPCMBuffer *analysisBuffer;
-          @property(nonatomic,strong) NSTimer *spectrumTimer;
+          @property(nonatomic,strong) CADisplayLink *spectrumTimer;
           @property(nonatomic,assign) NSUInteger loadToken;
+          @property(nonatomic,assign) BOOL analysisBusy;
+          @property(nonatomic,assign) CFTimeInterval lastAnalysis;
+          @property(nonatomic,assign) CFTimeInterval lastFrame;
           @property(nonatomic,strong) NSString *tempAudio;
           @property(nonatomic,strong) UITableView *table;
           @property(nonatomic,strong) NSMutableArray *history;
@@ -148,7 +186,9 @@ jobs:
 
           @end
 
-          @implementation PlayerController
+          @implementation PlayerController {
+              float targets[16];
+          }
 
           - (UIColor *)accent {
               return [UIColor colorWithRed:0.95
@@ -241,7 +281,8 @@ jobs:
               self.spectrum=[[Spectrum alloc] initWithFrame:CGRectMake(8,55,304,286)];
               self.spectrum.backgroundColor=[UIColor blackColor];
               [self.nowScreen addSubview:self.spectrum];
-              self.spectrumTimer=[NSTimer scheduledTimerWithTimeInterval:0.05 target:self selector:@selector(updateSpectrum) userInfo:nil repeats:YES];
+              self.spectrumTimer=[CADisplayLink displayLinkWithTarget:self selector:@selector(updateSpectrum)];
+              [self.spectrumTimer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
               self.trackLabel=[self label:CGRectMake(14,350,292,40) text:@"Select a track" size:20];
               self.trackLabel.font=[UIFont boldSystemFontOfSize:20]; self.trackLabel.textAlignment=NSTextAlignmentCenter;
               self.trackLabel.adjustsFontSizeToFitWidth=YES; self.trackLabel.minimumScaleFactor=0.55;
@@ -260,11 +301,14 @@ jobs:
               self.playButton=[self button:CGRectMake(123,485,74,52) title:@"▶" action:@selector(togglePlay)];
               UIButton *next=[self button:CGRectMake(197,485,58,52) title:@"▶▶" action:@selector(nextTrack)];
               UIButton *repeat=[self button:CGRectMake(255,485,60,52) title:@"↻" action:@selector(toggleRepeat:)];
-              for(UIButton *btn in @[self.shuffleButton,prev,self.playButton,next,repeat]) {
-                  btn.titleLabel.font=[UIFont boldSystemFontOfSize:24]; [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal]; [self.nowScreen addSubview:btn];
+              NSArray *buttons=@[self.shuffleButton,prev,self.playButton,next,repeat];
+              NSArray *icons=@[@"shuffle",@"prev",@"play",@"next",@"repeat"];
+              for(int i=0;i<5;i++) {
+                  UIButton *btn=buttons[i]; [btn setTitle:nil forState:UIControlStateNormal];
+                  [btn setImage:controlIcon(icons[i]) forState:UIControlStateNormal];
+                  btn.tintColor=(i==0||i==4)?[UIColor lightGrayColor]:[UIColor whiteColor];
+                  [self.nowScreen addSubview:btn];
               }
-              [self.shuffleButton setTitleColor:[UIColor grayColor] forState:UIControlStateNormal];
-              [repeat setTitleColor:[UIColor grayColor] forState:UIControlStateNormal];
               self.nowScreen.hidden=YES;
               AVAudioSession *session =
                   [AVAudioSession sharedInstance];
@@ -285,7 +329,7 @@ jobs:
 
           - (void)showNow { self.nowScreen.hidden=NO; [self.view bringSubviewToFront:self.nowScreen]; }
           - (void)hideNow { self.nowScreen.hidden=YES; }
-          - (void)toggleRepeat:(UIButton *)sender { self.repeatTrack=!self.repeatTrack; [sender setTitleColor:self.repeatTrack?[self accent]:[UIColor grayColor] forState:UIControlStateNormal]; }
+          - (void)toggleRepeat:(UIButton *)sender { self.repeatTrack=!self.repeatTrack; sender.tintColor=self.repeatTrack?[UIColor redColor]:[UIColor lightGrayColor]; }
           - (BOOL)isAudio:(NSString *)name {
               NSString *ext =
                   [[name pathExtension] lowercaseString];
@@ -469,10 +513,10 @@ jobs:
                   self.playlist[self.trackIndex];
 
               self.artistLabel.text=@"";
-              [self.playButton setTitle:@"▶" forState:UIControlStateNormal];
+              [self.playButton setImage:controlIcon(@"play") forState:UIControlStateNormal];
               [self.player stop];
               self.player=nil;
-              self.analysisFile=nil;
+              self.analysisFile=nil; memset(targets,0,sizeof(targets));
               if(self.tempAudio) { [[NSFileManager defaultManager] removeItemAtPath:self.tempAudio error:nil]; self.tempAudio=nil; }
               NSUInteger token=++self.loadToken;
               NSString *ext=[[path pathExtension] lowercaseString];
@@ -519,8 +563,7 @@ jobs:
                   [[path lastPathComponent]
                       stringByDeletingPathExtension];
 
-              [self.playButton setTitle:@"Ⅱ"
-                  forState:UIControlStateNormal];
+              [self.playButton setImage:controlIcon(@"pause") forState:UIControlStateNormal];
 
               NSString *name=self.trackLabel.text;
               NSArray *parts=[name componentsSeparatedByString:@" - "];
@@ -537,13 +580,11 @@ jobs:
               if (self.player.isPlaying) {
                   [self.player pause];
 
-                  [self.playButton setTitle:@"▶"
-                      forState:UIControlStateNormal];
+                  [self.playButton setImage:controlIcon(@"play") forState:UIControlStateNormal];
               } else {
                   [self.player play];
 
-                  [self.playButton setTitle:@"Ⅱ"
-                      forState:UIControlStateNormal];
+                  [self.playButton setImage:controlIcon(@"pause") forState:UIControlStateNormal];
               }
           }
 
@@ -589,7 +630,7 @@ jobs:
           - (void)toggleShuffle {
               self.shuffle = !self.shuffle;
 
-              [self.shuffleButton setTitleColor:self.shuffle?[self accent]:[UIColor grayColor] forState:UIControlStateNormal];
+              self.shuffleButton.tintColor=self.shuffle?[UIColor redColor]:[UIColor lightGrayColor];
           }
 
           - (void)seek:(UISlider *)sender {
@@ -614,39 +655,55 @@ jobs:
           }
 
           - (void)updateSpectrum {
-              float target[16]={0};
-              if(self.player.isPlaying && self.analysisFile && self.analysisBuffer) {
-                  double rate=self.analysisFile.processingFormat.sampleRate;
-                  AVAudioFramePosition pos=(AVAudioFramePosition)(uint32_t)(self.player.currentTime*rate);
-                  if(pos<self.analysisFile.length) {
-                      self.analysisFile.framePosition=pos;
-                      if([self.analysisFile readIntoBuffer:self.analysisBuffer error:nil]) {
-                          float **channels=(float **)self.analysisBuffer.floatChannelData;
-                          unsigned n=self.analysisBuffer.frameLength;
-                          if(channels && n>0) {
-                              static const float freq[16]={63,100,160,250,400,630,1000,1600,2500,4000,5000,6300,8000,10000,12500,16000};
-                              for(int b=0;b<16;b++) {
-                                  float w=2*cosf(6.2831853f*freq[b]/rate), a=0,z=0;
-                                  for(unsigned k=0;k<n;k++) {
-                                      float sample=channels[0][k];
-                                      if(self.analysisBuffer.format.channelCount>1) sample=(sample+channels[1][k])*0.5f;
-                                      float q=sample+w*a-z; z=a;a=q;
+              if(self.nowScreen.hidden || [UIApplication sharedApplication].applicationState!=UIApplicationStateActive) return;
+              CFTimeInterval now=CACurrentMediaTime();
+              float dt=self.lastFrame?fminf(0.1,now-self.lastFrame):0.0167f; self.lastFrame=now;
+              if(!self.player.isPlaying) memset(targets,0,sizeof(targets));
+              else if(!self.analysisBusy && self.analysisFile && now-self.lastAnalysis>=0.033) {
+                  self.analysisBusy=YES; self.lastAnalysis=now;
+                  AVAudioFile *file=self.analysisFile; AVAudioPCMBuffer *buffer=self.analysisBuffer;
+                  double position=self.player.currentTime; NSUInteger token=self.loadToken;
+                  dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT,0), ^{
+                      float target[16]={0};
+                      if(file && buffer) {
+                          double rate=file.processingFormat.sampleRate;
+                          AVAudioFramePosition pos=(AVAudioFramePosition)(uint32_t)(position*rate);
+                          if(pos<file.length) {
+                              file.framePosition=pos;
+                              if([file readIntoBuffer:buffer frameCount:2048 error:nil]) {
+                                  float **channels=(float **)buffer.floatChannelData;
+                                  unsigned n=buffer.frameLength;
+                                  if(channels && n>0) {
+                                      static const float freq[16]={63,100,160,250,400,630,1000,1600,2500,4000,5000,6300,8000,10000,12500,16000};
+                                      for(int b=0;b<16;b++) {
+                                          float w=2*cosf(6.2831853f*freq[b]/rate), a=0,z=0;
+                                          for(unsigned k=0;k<n;k++) {
+                                              float sample=channels[0][k];
+                                              if(buffer.format.channelCount>1) sample=(sample+channels[1][k])*0.5f;
+                                              float q=sample+w*a-z; z=a;a=q;
+                                          }
+                                          float mag=sqrtf(fmaxf(0,a*a+z*z-w*a*z))*2/n;
+                                          target[b]=fminf(22,fmaxf(0,(20*log10f(mag+0.000001f)+65)*0.40f));
+                                      }
+                                      float rms=0;
+                                      for(unsigned k=0;k<n;k++) { float v=channels[0][k]; rms+=v*v; }
+                                      target[7]=fminf(22,fmaxf(0,(20*log10f(sqrtf(rms/n)+0.000001f)+55)*0.40f));
                                   }
-                                  float mag=sqrtf(fmaxf(0,a*a+z*z-w*a*z))*2/n;
-                                  target[b]=fminf(22,fmaxf(0,(20*log10f(mag+0.000001f)+65)*0.40f));
                               }
-                              float rms=0;
-                              for(unsigned k=0;k<n;k++) { float v=channels[0][k]; rms+=v*v; }
-                              target[7]=fminf(22,fmaxf(0,(20*log10f(sqrtf(rms/n)+0.000001f)+55)*0.40f));
                           }
                       }
-                  }
+                      NSData *result=[NSData dataWithBytes:target length:sizeof(target)];
+                      dispatch_async(dispatch_get_main_queue(), ^{
+                          self.analysisBusy=NO;
+                          if(token==self.loadToken && self.player.isPlaying) memcpy(targets,result.bytes,sizeof(targets));
+                      });
+                  });
               }
               for(int i=0;i<16;i++) {
-                  self.spectrum->levels[i]=fmaxf(target[i],self.spectrum->levels[i]-0.85f);
-                  self.spectrum->peaks[i]=fmaxf(self.spectrum->levels[i],self.spectrum->peaks[i]-0.20f);
+                  self.spectrum->levels[i]=fmaxf(targets[i],self.spectrum->levels[i]-19.0f*dt);
+                  self.spectrum->peaks[i]=fmaxf(self.spectrum->levels[i],self.spectrum->peaks[i]-5.0f*dt);
               }
-              [self.spectrum setNeedsDisplay];
+              [self.spectrum refresh];
           }
 
           - (void)updateTime {
@@ -730,9 +787,9 @@ jobs:
               <key>CFBundlePackageType</key>
               <string>APPL</string>
               <key>CFBundleVersion</key>
-              <string>4.0</string>
+              <string>4.1</string>
               <key>CFBundleShortVersionString</key>
-              <string>4.0</string>
+              <string>4.1</string>
               <key>MinimumOSVersion</key>
               <string>8.0</string>
               <key>UIDeviceFamily</key>
@@ -875,6 +932,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v4.0
+          name: Graham-Music-Player-v4.1
           path: GrahamMusic.ipa
           if-no-files-found: error
