@@ -1,4 +1,4 @@
-name: Build Graham Music Player v3.3
+name: Build Graham Music Player v3.4
 
 on:
   workflow_dispatch:
@@ -25,12 +25,35 @@ jobs:
           include $(THEOS)/makefiles/common.mk
 
           APPLICATION_NAME = GrahamMusic
-          GrahamMusic_FILES = main.m
+          GrahamMusic_FILES = main.m runtime.c
           GrahamMusic_FRAMEWORKS = UIKit Foundation AVFoundation Accelerate
           GrahamMusic_CFLAGS = -fobjc-arc -I$(CURDIR)/deps/include -I$(CURDIR)/deps/include/opus
           GrahamMusic_LDFLAGS = $(CURDIR)/deps/lib/libopusfile.a $(CURDIR)/deps/lib/libopus.a $(CURDIR)/deps/lib/libogg.a
 
           include $(THEOS_MAKE_PATH)/application.mk
+          EOF
+
+          cat > runtime.c <<'EOF'
+          #include <stdint.h>
+          static uint64_t divide(uint64_t n, uint64_t d, uint64_t *rem) {
+              uint64_t q=0, bit=1;
+              if (!d) { __builtin_trap(); }
+              while (d <= (n >> 1) && !(d >> 63)) { d <<= 1; bit <<= 1; }
+              while (bit) { if (n >= d) { n -= d; q |= bit; } d >>= 1; bit >>= 1; }
+              if (rem) *rem=n;
+              return q;
+          }
+          uint64_t __udivdi3(uint64_t a,uint64_t b) { return divide(a,b,0); }
+          uint32_t __udivsi3(uint32_t a,uint32_t b) { return (uint32_t)divide(a,b,0); }
+          int64_t __divdi3(int64_t a,int64_t b) {
+              uint64_t x=a<0?0-(uint64_t)a:(uint64_t)a, y=b<0?0-(uint64_t)b:(uint64_t)b;
+              uint64_t q=divide(x,y,0); return (int64_t)((a<0)!=(b<0)?0-q:q);
+          }
+          int32_t __divsi3(int32_t a,int32_t b) { return (int32_t)__divdi3(a,b); }
+          int32_t __modsi3(int32_t a,int32_t b) {
+              uint64_t r; divide(a<0?0-(uint32_t)a:(uint32_t)a,b<0?0-(uint32_t)b:(uint32_t)b,&r);
+              return (int32_t)(a<0?0-r:r);
+          }
           EOF
 
           cat > main.m <<'EOF'
@@ -50,7 +73,7 @@ jobs:
           - (void)drawRect:(CGRect)rect {
               CGContextRef c=UIGraphicsGetCurrentContext();
               CGContextSetFillColorWithColor(c,[UIColor blackColor].CGColor);
-              CGContextFillRect(c,self.bounds);
+              CGContextFillRect(c,rect);
               for(int i=0;i<16;i++) {
                   for(int j=0;j<12;j++) {
                       BOOL peak=(j==(int)peaks[i] && peaks[i]>0);
@@ -594,7 +617,7 @@ jobs:
               float target[16]={0};
               if(self.player.isPlaying && self.analysisFile && self.analysisBuffer) {
                   double rate=self.analysisFile.processingFormat.sampleRate;
-                  AVAudioFramePosition pos=(AVAudioFramePosition)(self.player.currentTime*rate);
+                  AVAudioFramePosition pos=(AVAudioFramePosition)(uint32_t)(self.player.currentTime*rate);
                   if(pos<self.analysisFile.length) {
                       self.analysisFile.framePosition=pos;
                       if([self.analysisFile readIntoBuffer:self.analysisBuffer error:nil]) {
@@ -848,6 +871,6 @@ jobs:
       - name: Upload application
         uses: actions/upload-artifact@v4
         with:
-          name: Graham-Music-Player-v3.2
+          name: Graham-Music-Player-v3.4
           path: GrahamMusic.ipa
           if-no-files-found: error
