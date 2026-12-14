@@ -1,4 +1,4 @@
-name: Build Graham Music Player v3.2
+name: Build Graham Music Player v3.3
 
 on:
   workflow_dispatch:
@@ -741,7 +741,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y autoconf automake libtool pkg-config
+          sudo apt-get install -y autoconf automake libtool pkg-config llvm
           cd MusicApp
           PREFIX="$PWD/deps"
           SDK="$THEOS/sdks/iPhoneOS10.3.sdk"
@@ -749,9 +749,11 @@ jobs:
           test -n "$LD" || { echo "Theos Darwin linker not found"; exit 1; }
           CLANG=$(command -v clang)
           export CC="$CLANG -target armv7-apple-ios8.0 -isysroot $SDK -fuse-ld=$LD"
-          export AR=$(command -v llvm-ar)
-          export RANLIB=$(command -v llvm-ranlib)
-          export NM=$(command -v llvm-nm)
+          export AR=/usr/bin/llvm-ar
+          export RANLIB=/usr/bin/llvm-ranlib
+          export NM=/usr/bin/llvm-nm
+          "$AR" --version
+          "$RANLIB" --version
           export CFLAGS="-O2 -miphoneos-version-min=8.0"
           export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
           export CPPFLAGS="-I$PREFIX/include -I$PREFIX/include/opus"
@@ -776,17 +778,19 @@ jobs:
 
       - name: Rebuild static archives in Darwin format
         run: |
-          set -euo pipefail
-          AR=$(command -v llvm-ar)
+          set -euxo pipefail
+          AR=/usr/bin/llvm-ar
+          test -x "$AR" || { echo "LLVM archiver missing"; exit 1; }
+          ls -la "$PWD/MusicApp/deps/lib"
           for archive in "$PWD"/MusicApp/deps/lib/lib{ogg,opus,opusfile}.a; do
-            test -f "$archive"
+            test -f "$archive" || { echo "Missing archive: $archive"; exit 1; }
             work=$(mktemp -d)
             (
               cd "$work"
               "$AR" x "$archive"
               shopt -s nullglob
               objects=(*.o)
-              test "${#objects[@]}" -gt 0
+              test "${#objects[@]}" -gt 0 || { echo "No object files extracted from $archive"; exit 1; }
               "$AR" --format=darwin rcs "$work/rebuilt.a" "${objects[@]}"
               file "$work/rebuilt.a"
               python3 -c 'import sys; d=open(sys.argv[1],"rb").read(256); assert b"__.SYMDEF" in d, "Missing Darwin symbol index"' "$work/rebuilt.a"
